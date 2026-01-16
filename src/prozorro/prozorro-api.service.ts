@@ -1,0 +1,114 @@
+import { Injectable, Logger } from '@nestjs/common';
+import axios from 'axios';
+import * as https from 'https';
+
+const API_URL = 'https://public.api.openprocurement.org/api/2.5/tenders';
+
+@Injectable()
+export class ProzorroApiService {
+    private readonly logger = new Logger(ProzorroApiService.name);
+    private axiosInstance = axios.create({
+        httpsAgent: new https.Agent({ keepAlive: true }),
+        timeout: 15000, // 15 секунд timeout
+    });
+
+    private async safeGetTender(id: string, retry = 2) {
+        try {
+            const res = await this.axiosInstance.get(`${API_URL}/${id}`);
+            return res.data.data;
+        } catch (e) {
+            if (retry > 0) {
+                this.logger.warn(`🔁 Retry tender ${id}, залишилось ${retry} спроби`);
+                await new Promise(r => setTimeout(r, 500));
+                return this.safeGetTender(id, retry - 1);
+            }
+            this.logger.error(`❌ Не вдалося завантажити тендер ${id}`);
+            return null;
+        }
+    }
+
+    private chunkArray<T>(arr: T[], size: number): T[][] {
+        const result: T[][] = [];
+        for (let i = 0; i < arr.length; i += size) {
+            result.push(arr.slice(i, i + size));
+        }
+        return result;
+    }
+
+    async *getTenders(options?: { dateFrom?: string; maxPages?: number }) {
+        let offset: string = options?.dateFrom ?? '2025-01-01T00:00:00.000000+02:00';
+        let pageCount = 0;
+        const limitPerPage = 100;
+        const CONCURRENCY = 20; // паралельних запитів
+        const minDate = new Date(offset);
+
+        while (true) {
+            if (options?.maxPages && pageCount >= options.maxPages) {
+                this.logger.log('⛔ Досягнуто ліміт сторінок');
+                break;
+            }
+
+            this.logger.log(`🚀 Завантаження сторінки ${pageCount + 1} | OFFSET: ${offset}`);
+
+            let data;
+            try {
+                const res = await this.axiosInstance.get(API_URL, {
+                    params: { offset, limit: limitPerPage },
+                });
+                data = res.data;
+            } catch (err) {
+                this.logger.error(`❌ Помилка при завантаженні сторінки ${pageCount + 1}: ${err}`);
+                // зачекаємо і повторимо сторінку
+                await new Promise(r => setTimeout(r, 1000));
+                continue;
+            }
+
+            if (!data.data || data.data.length === 0) {
+                this.logger.log(`⚠️ Сторінка ${pageCount + 1} порожня, зупинка`);
+                break;
+            }
+
+            this.logger.log(`✅ Сторінка ${pageCount + 1} отримана, тендерів: ${data.data.length}`);
+
+            // Паралельне завантаження деталей
+            const chunks = this.chunkArray(data.data, CONCURRENCY);
+
+            for (const chunk of chunks) {
+                const tenders = await Promise.all(chunk.map(i => this.safeGetTender((i as any).id)));
+
+                for (const tender of tenders) {
+                    if (!tender) continue;
+
+                    const created = new Date(tender.dateModified);
+                    if (created < minDate) {
+                        this.logger.log(
+                            `⛔ Старий тендер ${tender.tenderID} | dateCreated=${tender.dateCreated}. Зупинка генератора.`
+                        );
+                        return;
+                    }
+
+                    // yield для обробки далі
+                    yield tender;
+                }
+            }
+
+            pageCount++;
+            if (!data.next_page?.offset) {
+                this.logger.log('🏁 Кінець пагінації');
+                break;
+            }
+
+            offset = data.next_page.offset;
+
+            // Легкий throttle, щоб не навантажувати API
+            await new Promise(r => setTimeout(r, 50));
+        }
+    }
+
+
+
+    private async getTenderById(id: string) {
+        const res = await axios.get(`${API_URL}/${id}`);
+        return res.data.data;
+    }
+}
