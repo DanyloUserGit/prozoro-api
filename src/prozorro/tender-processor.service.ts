@@ -48,7 +48,7 @@ export class TenderProcessorService {
 
         for (const [keyword, items] of Object.entries(result)) {
             const filePath = path.join(resultsDir, `${keyword}.xlsx`);
-            const tempPath = filePath + '.tmp';
+            const tempPath = filePath + '.tmp.xlsx';
             const backupPath = path.join(backupsDir, `${keyword}-${timestamp}.xlsx`);
 
             // 🧷 1. Створюємо бекап попереднього файлу (якщо існує)
