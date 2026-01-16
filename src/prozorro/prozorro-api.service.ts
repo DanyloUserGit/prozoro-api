@@ -1,6 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import axios from 'axios';
 import * as https from 'https';
+import * as fs from 'fs';
+import * as path from 'path';
+
 
 const API_URL = 'https://public.api.openprocurement.org/api/2.5/tenders';
 
@@ -34,6 +37,23 @@ export class ProzorroApiService {
         }
         return result;
     }
+
+    private saveOffset(offset: string) {
+        const file = path.join(process.cwd(), 'resume-offset.json');
+        fs.writeFileSync(file, JSON.stringify({ offset }, null, 2));
+    }
+
+    private loadOffset(): string | undefined {
+        const file = path.join(process.cwd(), 'resume-offset.json');
+        if (!fs.existsSync(file)) return undefined;
+        const data = fs.readFileSync(file, 'utf-8');
+        try {
+            return JSON.parse(data).offset;
+        } catch {
+            return undefined;
+        }
+    }
+
 
     async *getTenders(options?: { dateFrom?: string; maxPages?: number }) {
         let offset: string = options?.dateFrom ?? '2025-01-01T00:00:00.000000+02:00';
@@ -110,7 +130,7 @@ export class ProzorroApiService {
     }
 
     async *getTendersByPages(options?: { dateFrom?: string; maxPages?: number }) {
-        let offset: string = options?.dateFrom ?? '2025-01-01T00:00:00.000000+02:00';
+        let offset: string = options?.dateFrom ?? this.loadOffset() ?? '2025-01-01T00:00:00.000000+02:00';
         let pageCount = 0;
         const limitPerPage = 100;
         const CONCURRENCY = 20;
@@ -163,6 +183,8 @@ export class ProzorroApiService {
 
             pageCount++;
             offset = data.next_page?.offset;
+
+            if (offset) this.saveOffset(offset);
             this.logger.log(`✅ Сторінка ${pageCount} готова, тендерів: ${pageTenders.length}`);
 
             yield pageTenders;

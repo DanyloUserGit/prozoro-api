@@ -35,30 +35,44 @@ export class TenderProcessorService {
      * 🔽 НОВИЙ МЕТОД ЗБЕРЕЖЕННЯ
      */
     async saveResults(result: Record<string, any[]>) {
-        const dir = path.join(process.cwd(), 'results');
+        const resultsDir = path.join(process.cwd(), 'results');
+        const backupsDir = path.join(process.cwd(), 'backups');
 
-        // створити папку якщо нема
-        if (!fs.existsSync(dir)) {
-            fs.mkdirSync(dir, { recursive: true });
-        }
+        // створюємо папки, якщо їх нема
+        [resultsDir, backupsDir].forEach(dir => {
+            if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+        });
 
         const files: string[] = [];
+        const timestamp = new Date().toISOString().replace(/[:.]/g, '-'); // для filename
 
         for (const [keyword, items] of Object.entries(result)) {
-            const filePath = path.join(dir, `${keyword}.xlsx`);
+            const filePath = path.join(resultsDir, `${keyword}.xlsx`);
+            const tempPath = filePath + '.tmp';
+            const backupPath = path.join(backupsDir, `${keyword}-${timestamp}.xlsx`);
 
+            // 🧷 1. Створюємо бекап попереднього файлу (якщо існує)
+            if (fs.existsSync(filePath)) {
+                fs.copyFileSync(filePath, backupPath);
+            }
+
+            // 📊 2. Генеруємо Excel
             const worksheet = XLSX.utils.json_to_sheet(items);
             const workbook = XLSX.utils.book_new();
-
             XLSX.utils.book_append_sheet(workbook, worksheet, 'data');
 
-            // якщо файл є — буде перезаписаний
-            XLSX.writeFile(workbook, filePath);
+            // 🧨 3. Запис у tmp
+            XLSX.writeFile(workbook, tempPath);
+
+            // 🔁 4. Атомарна заміна
+            fs.renameSync(tempPath, filePath);
+
             files.push(filePath);
         }
 
         return files;
     }
+
 
     private tenderContainsKeyword(tender: any, keyword: string): boolean {
         const text = `
