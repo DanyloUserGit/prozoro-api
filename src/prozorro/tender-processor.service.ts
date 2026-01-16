@@ -25,6 +25,11 @@ export class TenderProcessorService {
             }
         });
     }
+    private excelSafe(value: any, limit = 32000) {
+        if (typeof value !== 'string') return value;
+        if (value.length <= limit) return value;
+        return value.slice(0, limit) + '…';
+    }
 
     /**
      * 🔽 НОВИЙ МЕТОД ЗБЕРЕЖЕННЯ
@@ -68,19 +73,26 @@ export class TenderProcessorService {
 
     private mapTender(tender: any) {
         return {
-            "Название закупки": tender.title,
+            "Название закупки": this.excelSafe(tender.title),
             "Статус": tender.status,
-            "Описание": tender.description,
-            "Лоты (товары)": tender.items?.map(i => i.description).join('; '),
+            "Описание": this.excelSafe(tender.description),
+            "Лоты (товары)": this.excelSafe(
+                tender.items?.map(i => i.description).join('; ')
+            ),
             "Сумма": tender.value?.amount,
-            "Заказчик": tender.procuringEntity?.name,
+            "Заказчик": this.excelSafe(tender.procuringEntity?.name),
             "ЕГРПОУ": tender.procuringEntity?.identifier?.id,
-            "Контактное лицо": tender.procuringEntity?.contactPoint?.name,
-            "Адрес": tender.procuringEntity?.address?.streetAddress,
+            "Контактное лицо": this.excelSafe(
+                tender.procuringEntity?.contactPoint?.name
+            ),
+            "Адрес": this.excelSafe(
+                tender.procuringEntity?.address?.streetAddress
+            ),
             "Email": tender.procuringEntity?.contactPoint?.email,
             "Телефон": tender.procuringEntity?.contactPoint?.telephone,
             "Веб-сайт": tender.procuringEntity?.contactPoint?.url,
             "Ссылка на тендер": `https://prozorro.gov.ua/tender/${tender.tenderID}`,
         };
     }
+
 }
