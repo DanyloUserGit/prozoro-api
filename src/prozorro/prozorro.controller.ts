@@ -16,20 +16,28 @@ export class ProzorroController {
     @Get('parse')
     async parse(@Query('pages') pages?: string) {
         const result = this.processor.createEmptyResult();
+        const maxPages = pages ? parseInt(pages) : undefined;
 
-        for await (const tender of this.api.getTenders({
-            maxPages: pages ? parseInt(pages) : undefined,
-        })) {
-            this.processor.processTender(tender, result);
+        let pageNumber = 0;
+
+        // Генератор сторінок
+        for await (const page of this.api.getTendersByPages({ maxPages })) {
+            pageNumber++;
+
+            for (const tender of page) {
+                this.processor.processTender(tender, result);
+            }
+
+            // Збереження у реальному часі після кожної сторінки
+            await this.processor.saveResults(result);
+
+            this.logger.log(`💾 Сторінка ${pageNumber} оброблена та збережена`);
         }
-
-        const files = await this.processor.saveResults(result);
 
         return {
             status: 'ok',
-            files
+            message: `Збереження відбувалося після кожної сторінки, оброблено ${pageNumber} сторінок`,
         };
-
     }
 
 

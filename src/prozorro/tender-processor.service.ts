@@ -49,8 +49,6 @@ export class TenderProcessorService {
 
             // якщо файл є — буде перезаписаний
             XLSX.writeFile(workbook, filePath);
-
-            this.logger.log(`💾 Збережено файл: ${filePath}`);
             files.push(filePath);
         }
 
@@ -70,19 +68,19 @@ export class TenderProcessorService {
 
     private mapTender(tender: any) {
         return {
-            title: tender.title,
-            status: tender.status,
-            description: tender.description,
-            lots: tender.items?.map(i => i.description).join('; '),
-            amount: tender.value?.amount,
-            buyer: tender.procuringEntity?.name,
-            edrpou: tender.procuringEntity?.identifier?.id,
-            contact: tender.procuringEntity?.contactPoint?.name,
-            address: tender.procuringEntity?.address?.streetAddress,
-            email: tender.procuringEntity?.contactPoint?.email,
-            phone: tender.procuringEntity?.contactPoint?.telephone,
-            website: tender.procuringEntity?.contactPoint?.url,
-            link: `https://prozorro.gov.ua/tender/${tender.tenderID}`,
+            "Название закупки": tender.title,
+            "Статус": tender.status,
+            "Описание": tender.description,
+            "Лоты (товары)": tender.items?.map(i => i.description).join('; '),
+            "Сумма": tender.value?.amount,
+            "Заказчик": tender.procuringEntity?.name,
+            "ЕГРПОУ": tender.procuringEntity?.identifier?.id,
+            "Контактное лицо": tender.procuringEntity?.contactPoint?.name,
+            "Адрес": tender.procuringEntity?.address?.streetAddress,
+            "Email": tender.procuringEntity?.contactPoint?.email,
+            "Телефон": tender.procuringEntity?.contactPoint?.telephone,
+            "Веб-сайт": tender.procuringEntity?.contactPoint?.url,
+            "Ссылка на тендер": `https://prozorro.gov.ua/tender/${tender.tenderID}`,
         };
     }
 }

@@ -42,6 +42,8 @@ export class ProzorroApiService {
         const CONCURRENCY = 20; // паралельних запитів
         const minDate = new Date(offset);
 
+        const seenTenders = new Set<string>(); // щоб уникнути дублікатів
+
         while (true) {
             if (options?.maxPages && pageCount >= options.maxPages) {
                 this.logger.log('⛔ Досягнуто ліміт сторінок');
@@ -58,9 +60,8 @@ export class ProzorroApiService {
                 data = res.data;
             } catch (err) {
                 this.logger.error(`❌ Помилка при завантаженні сторінки ${pageCount + 1}: ${err}`);
-                // зачекаємо і повторимо сторінку
                 await new Promise(r => setTimeout(r, 1000));
-                continue;
+                continue; // повторюємо сторінку
             }
 
             if (!data.data || data.data.length === 0) {
@@ -70,7 +71,7 @@ export class ProzorroApiService {
 
             this.logger.log(`✅ Сторінка ${pageCount + 1} отримана, тендерів: ${data.data.length}`);
 
-            // Паралельне завантаження деталей
+            // Паралельне завантаження деталей тендерів на одній сторінці
             const chunks = this.chunkArray(data.data, CONCURRENCY);
 
             for (const chunk of chunks) {
@@ -79,10 +80,13 @@ export class ProzorroApiService {
                 for (const tender of tenders) {
                     if (!tender) continue;
 
+                    if (seenTenders.has(tender.tenderID)) continue; // пропускаємо дублікати
+                    seenTenders.add(tender.tenderID);
+
                     const created = new Date(tender.dateModified);
                     if (created < minDate) {
                         this.logger.log(
-                            `⛔ Старий тендер ${tender.tenderID} | dateCreated=${tender.dateCreated}. Зупинка генератора.`
+                            `⛔ Старий тендер ${tender.tenderID} | dateModified=${tender.dateModified}. Зупинка генератора.`
                         );
                         return;
                     }
@@ -100,11 +104,77 @@ export class ProzorroApiService {
 
             offset = data.next_page.offset;
 
-            // Легкий throttle, щоб не навантажувати API
+            // Легкий throttle між сторінками, щоб не навантажувати API
             await new Promise(r => setTimeout(r, 50));
         }
     }
 
+    async *getTendersByPages(options?: { dateFrom?: string; maxPages?: number }) {
+        let offset: string = options?.dateFrom ?? '2025-01-01T00:00:00.000000+02:00';
+        let pageCount = 0;
+        const limitPerPage = 100;
+        const CONCURRENCY = 20;
+        const minDate = new Date(offset);
+        const seenTenders = new Set<string>();
+
+        while (true) {
+            if (options?.maxPages && pageCount >= options.maxPages) break;
+
+            this.logger.log(`🚀 Завантаження сторінки ${pageCount + 1} | OFFSET: ${offset}`);
+
+            let data;
+            try {
+                const res = await this.axiosInstance.get(API_URL, {
+                    params: { offset, limit: limitPerPage },
+                });
+                data = res.data;
+            } catch (err) {
+                this.logger.error(`❌ Помилка завантаження сторінки ${pageCount + 1}: ${err}`);
+                await new Promise(r => setTimeout(r, 1000));
+                continue;
+            }
+
+            if (!data.data || data.data.length === 0) {
+                this.logger.log(`⚠️ Сторінка ${pageCount + 1} порожня, зупинка`);
+                break;
+            }
+
+            // Паралельне завантаження деталей тендерів на сторінці
+            const chunks = this.chunkArray(data.data, CONCURRENCY);
+            const pageTenders: any[] = [];
+
+            for (const chunk of chunks) {
+                const tenders = await Promise.all(chunk.map(i => this.safeGetTender((i as any).id)));
+
+                for (const tender of tenders) {
+                    if (!tender) continue;
+                    if (seenTenders.has(tender.tenderID)) continue;
+                    seenTenders.add(tender.tenderID);
+
+                    const created = new Date(tender.dateModified);
+                    if (created < minDate) {
+                        this.logger.log(`⛔ Старий тендер ${tender.tenderID}, зупинка генератора`);
+                        return;
+                    }
+
+                    pageTenders.push(tender);
+                }
+            }
+
+            pageCount++;
+            offset = data.next_page?.offset;
+            this.logger.log(`✅ Сторінка ${pageCount} готова, тендерів: ${pageTenders.length}`);
+
+            yield pageTenders;
+
+            if (!offset) {
+                this.logger.log('🏁 Кінець пагінації');
+                break;
+            }
+
+            await new Promise(r => setTimeout(r, 50));
+        }
+    }
 
 
     private async getTenderById(id: string) {
